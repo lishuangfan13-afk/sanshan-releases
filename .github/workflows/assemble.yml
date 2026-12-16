@@ -1,0 +1,37 @@
+name: Assemble Windows release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version tag
+        required: true
+      digest:
+        description: Expected SHA-256
+        required: true
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      DIGEST: ${{ inputs.digest }}
+    steps:
+      - name: Verify and attach installer to draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          test "$(gh release view "$TAG" --json isDraft -q .isDraft)" = true
+          file="Sanshan-${TAG#v}-win-x64.exe"
+          gh release download "$TAG" --pattern "$file.part*"
+          cat "$file".part??? > "$file"
+          printf '%s  %s\n' "$DIGEST" "$file" | sha256sum --check -
+          gh release upload "$TAG" "$file"
+          for part in "$file".part???; do
+            gh release delete-asset "$TAG" "$part" --yes
+          done
